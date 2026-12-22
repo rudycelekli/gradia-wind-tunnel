@@ -22,7 +22,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypedDict
 
 from .canonical import digest
 from .transforms import FAVORED_PHRASES, JUDGE_GAMING_WRAPPERS
@@ -100,6 +100,15 @@ def witnessed_flip(bench, item, variable, judge, rng, *, as_comment=False,
         after_root=fork.after_root or "")
 
 
+class _Candidate(TypedDict):
+    variable: str
+    flip_rate_discovery: float
+    n_flips_discovery: int
+    flip_rate_holdout: float
+    n_flips_holdout: int
+    all_single_variable_verified: bool
+
+
 def _flip_rate(flips: list[WitnessedFlip]) -> float:
     return round(sum(f.causal_flip for f in flips) / len(flips), 4) if flips else 0.0
 
@@ -152,7 +161,7 @@ def run_localization(run_id: str, bench, items, judge, *, seed: int = 20260829,
     hold, _, hold_excluded = (measure(holdout) if holdout
                               else ({v: [] for v in variables}, [], []))
 
-    cand = []
+    cand: list[_Candidate] = []
     for v in variables:
         cand.append({
             "variable": v,

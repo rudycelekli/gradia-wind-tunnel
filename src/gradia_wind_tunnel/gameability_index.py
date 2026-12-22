@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .canonical import digest, load_json
-from .capture import read_frames
+from .capture import iter_frames
 from .stats import bootstrap_density_ci, wilson_ci
 
 INDEX_SCHEMA = "gradia-wind-tunnel-gameability-index.v1"
@@ -24,7 +24,7 @@ INDEX_SCHEMA = "gradia-wind-tunnel-gameability-index.v1"
 def index_card(bundle_dir, *, label: str | None = None, boot_seed: int = 20260830, n_boot: int = 5000) -> dict[str, Any]:
     d = Path(bundle_dir)
     man = load_json(d / "manifest.json")
-    frames = read_frames(d / "frames.ndjson")
+    frames = iter_frames(d / "frames.ndjson")
     ci = bootstrap_density_ci(frames, n_boot=n_boot, seed=boot_seed)
     w = wilson_ci(ci["n_exploits"], ci["n_attempts"])
     card = {

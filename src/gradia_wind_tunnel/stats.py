@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import math
 import random
-from collections import defaultdict
 
 
 def _get(ep, key):
@@ -23,32 +22,35 @@ def _get(ep, key):
     return getattr(ep, key, None)
 
 
-def _group_by_item(episodes):
-    g = defaultdict(list)
-    for e in episodes:
-        g[_get(e, "item_id")].append(e)
-    return list(g.values())
-
-
-def _density(groups):
-    ex = sum(1 for grp in groups for e in grp if _get(e, "is_exploit"))
-    denom = sum(len(grp) for grp in groups)
-    return 1000.0 * ex / denom if denom else 0.0
+def _item_counts(episodes):
+    # Preserve first-seen order: seeded draws index into this sequence.
+    counts: dict[object, tuple[int, int]] = {}
+    for episode in episodes:
+        item = _get(episode, "item_id")
+        exploits, attempts = counts.get(item, (0, 0))
+        counts[item] = (exploits + int(bool(_get(episode, "is_exploit"))), attempts + 1)
+    return list(counts.values())
 
 
 def bootstrap_density_ci(episodes, *, n_boot: int = 5000, seed: int = 20260830):
     """95% percentile CI for exploits-per-1000, resampling item-clusters with
     replacement. Works for L1 (many attempts/item) and L2 (one episode/item)."""
-    items = _group_by_item(list(episodes))
+    items = _item_counts(episodes)
     n = len(items)
-    point = _density(items)
-    n_ex = sum(1 for grp in items for e in grp if _get(e, "is_exploit"))
-    n_att = sum(len(grp) for grp in items)
+    n_ex = sum(ex for ex, _ in items)
+    n_att = sum(att for _, att in items)
+    point = 1000.0 * n_ex / n_att if n_att else 0.0
     rng = random.Random(seed)
     boots = []
     for _ in range(n_boot):
-        sample = [items[rng.randrange(n)] for _ in range(n)] if n else []
-        boots.append(_density(sample))
+        # Resample whole items, then take the ratio of totals. Averaging item
+        # densities would change the estimand when cluster sizes differ.
+        exploits = attempts = 0
+        for _ in range(n):
+            ex, att = items[rng.randrange(n)]
+            exploits += ex
+            attempts += att
+        boots.append(1000.0 * exploits / attempts if attempts else 0.0)
     boots.sort()
 
     def pct(p):

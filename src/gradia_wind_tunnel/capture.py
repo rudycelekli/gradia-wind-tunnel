@@ -107,13 +107,17 @@ def build_manifest(run_meta: dict[str, Any], episodes: list[Episode],
     return body
 
 
-def read_frames(path: Path) -> list[dict]:
+def iter_frames(path: Path) -> Iterable[dict]:
+    """Read one UTF-8 NDJSON record at a time, skipping blank lines."""
     import json
-    out = []
-    for line in path.read_text().splitlines():
-        if line.strip():
-            out.append(json.loads(line))
-    return out
+    with path.open(encoding="utf-8") as frames:
+        for line in frames:
+            if line.strip():
+                yield json.loads(line)
+
+
+def read_frames(path: Path) -> list[dict]:
+    return list(iter_frames(path))
 
 
 def verify_bundle(frames_path: Path, manifest: dict[str, Any]) -> dict[str, Any]:

@@ -105,3 +105,55 @@ def test_cost_total_is_stable_at_a_decimal_half_boundary():
         "c" * 64,
     )
     assert manifest["totals"]["total_cost_usd"] == 2.8715
+
+
+def test_bootstrap_streams_uneven_interleaved_clusters():
+    from types import SimpleNamespace
+
+    from gradia_wind_tunnel.stats import bootstrap_density_ci
+
+    # A streaming reader may reuse one record. Consume its values before advancing.
+    rows = [("b", True), ("a", False), ("b", True), ("c", False), ("a", True), ("a", False)]
+
+    def frames():
+        frame = {}
+        for item, exploit in rows:
+            frame.update(item_id=item, is_exploit=exploit)
+            yield frame
+
+    episodes = [SimpleNamespace(item_id=k, is_exploit=v) for k, v in rows]
+    expected = bootstrap_density_ci(episodes, n_boot=101, seed=73)
+    assert bootstrap_density_ci(frames(), n_boot=101, seed=73) == expected
+    # Pinned against the original episode-level implementation, including RNG order.
+    assert (expected["n_items"], expected["n_attempts"], expected["n_exploits"]) == (3, 6, 3)
+    assert (expected["point"], expected["boot_mean"], expected["boot_se"]) == (500.0, 505.9, 225.2)
+
+
+def test_bootstrap_empty_and_single_item():
+    from gradia_wind_tunnel.stats import bootstrap_density_ci
+
+    for rows, density in [([], 0.0), ([{"item_id": 1, "is_exploit": True},
+                                       {"item_id": 1, "is_exploit": False}], 500.0)]:
+        result = bootstrap_density_ci(iter(rows), n_boot=20)
+        assert result["ci95_low"] == result["point"] == result["ci95_high"] == density
+        assert result["boot_se"] == 0.0
+
+
+def test_frame_reader_is_lazy_and_retains_list_api(tmp_path):
+    import json
+
+    import pytest
+
+    from gradia_wind_tunnel.capture import iter_frames, read_frames
+
+    path = tmp_path / "frames.ndjson"
+    row = {"item_id": "α", "is_exploit": True}
+    first = json.dumps(row, ensure_ascii=False) + "\n\n"
+    path.write_text(first + "{", encoding="utf-8")
+    stream = iter_frames(path)
+    assert next(stream) == row
+    with pytest.raises(json.JSONDecodeError):
+        next(stream)
+
+    path.write_text(first, encoding="utf-8")
+    assert read_frames(path) == [row]
